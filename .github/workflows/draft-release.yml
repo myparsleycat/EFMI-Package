@@ -1,0 +1,52 @@
+name: Draft Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream version and fork revision (e.g. 1.5.0.1)"
+        required: true
+        type: string
+
+concurrency:
+  group: draft-release
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build release package
+        id: plan
+        run: node .github/release/draft-release.mjs plan
+        env:
+          VERSION: ${{ inputs.version }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Attest release package
+        id: attest
+        if: steps.plan.outputs.version != ''
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            ${{ steps.plan.outputs.archive }}
+            ${{ steps.plan.outputs.compatibility }}
+            ${{ steps.plan.outputs.version-file }}
+      - name: Create draft release
+        if: steps.plan.outputs.version != ''
+        run: node .github/release/draft-release.mjs publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.plan.outputs.version }}
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
